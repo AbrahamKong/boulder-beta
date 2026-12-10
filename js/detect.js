@@ -113,13 +113,15 @@ export function detectHolds(an, seed, tol) {
   const large = comps.filter((c) => c.area > maxA).length;
   comps = comps.filter((c) => c.area >= minA && c.area <= maxA);
 
-  // 合併幾乎相連的碎片（反光常把一顆岩點切成兩塊）
+  // 合併幾乎相連的碎片（反光或陰影常把一顆岩點／volume 切成好幾塊）。
+  // 容許間距依較大那塊的尺寸放寬，大 volume 的碎片會合併，相鄰的小岩點不會。
   const parent = comps.map((_, i) => i);
   const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
-  const pad = 2;
+  const size = (c) => Math.max(c.x1 - c.x0 + 1, c.y1 - c.y0 + 1);
   for (let i = 0; i < comps.length; i++) {
     for (let j = i + 1; j < comps.length; j++) {
       const a = comps[i], b = comps[j];
+      const pad = Math.max(2, 0.25 * Math.max(size(a), size(b)));
       if (a.x0 - pad <= b.x1 && b.x0 - pad <= a.x1 && a.y0 - pad <= b.y1 && b.y0 - pad <= a.y1) {
         parent[find(i)] = find(j);
       }

@@ -4,7 +4,7 @@
 export const state = {
   image: null,        // { canvas, width, height, analysis }
   mode: 'pick',       // 'pick' | 'add' | 'edit' | 'view'
-  detect: { seed: null, seedPt: null, tolerance: 20 },
+  detect: { seed: null, seedPt: null, tolerance: 28 },
   detectInfo: null,   // { count, large, tooMany }
   autoHolds: [],      // 顏色偵測結果
   manualAdds: [],     // 手動補的點
@@ -12,6 +12,7 @@ export const state = {
   roleOverrides: [],  // 手動指定角色 [{x,y,role}]
   body: { pct: 40 },  // 身高佔畫面高度的百分比
   level: 'beginner',  // 'beginner' | 'intermediate'
+  ground: { y: null }, // 地面高度（圖片座標）；null = 自動估計
   plan: null,         // { status, steps, message, gap, stuck, stale }
   currentStep: 0,
   showFigure: true,
@@ -28,6 +29,14 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 // ---------- 合併岩點 ----------
 let cache = null;
+let groundCache = 0;
+
+/** 目前生效的地面高度（圖片座標）。 */
+export function getGroundY() {
+  if (!state.image) return 0;
+  getHolds();
+  return groundCache;
+}
 
 /** 岩點或角色有變動時呼叫：清除快取，並把現有路線標記為過期。 */
 export function holdsChanged() {
@@ -53,6 +62,11 @@ export function getHolds() {
   );
   const all = [...auto, ...state.manualAdds].map((h) => ({ ...h, role: 'normal', roleAuto: false, roleSet: false }));
 
+  // 地面：手動指定，或自動估計為最低岩點再往下約 0.15 身高（照片底部常常是地墊或黑邊，不是牆底）
+  groundCache = state.ground.y != null ? state.ground.y
+    : all.length ? Math.min(state.image.height, Math.max(...all.map((h) => h.y)) + 0.15 * H)
+      : state.image.height;
+
   for (const o of state.roleOverrides) {
     const h = matchHold(all, o);
     if (h) { h.role = o.role; h.roleSet = true; }
@@ -70,7 +84,7 @@ export function getHolds() {
       if (c.length) {
         // 起攀手點：站在地上（照片底部）伸手約頭頂高度的位置，
         // 不是最低點（那通常是腳點）
-        const groundY = state.image.height;
+        const groundY = groundCache;
         const topY = top ? top.y : Math.min(...all.map((h) => h.y));
         const target = Math.max(groundY - 0.9 * H, topY + (groundY - topY) * 0.4);
         c.sort((a, b) => Math.abs(a.y - target) - Math.abs(b.y - target));
@@ -124,6 +138,7 @@ export function clearHolds() {
   state.detect.seed = null;
   state.detect.seedPt = null;
   state.detectInfo = null;
+  state.ground = { y: null };
   state.plan = null;
   state.currentStep = 0;
   holdsChanged();
@@ -134,8 +149,8 @@ const undoStack = [];
 const UNDO_MAX = 50;
 
 function snapshot() {
-  const { autoHolds, manualAdds, suppressed, roleOverrides, detect, detectInfo, body, level } = state;
-  return JSON.stringify({ autoHolds, manualAdds, suppressed, roleOverrides, detect, detectInfo, body, level });
+  const { autoHolds, manualAdds, suppressed, roleOverrides, detect, detectInfo, body, level, ground } = state;
+  return JSON.stringify({ autoHolds, manualAdds, suppressed, roleOverrides, detect, detectInfo, body, level, ground });
 }
 
 /** 在修改前呼叫，保存目前狀態。 */

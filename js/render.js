@@ -166,8 +166,17 @@ function drawFigure(ctx, step, H, level, view, alpha) {
   ctx.restore();
 }
 
-function drawScale(ctx, image, H, view) {
-  const base = view.toScreen({ x: image.width * 0.08, y: image.height * 0.97 });
+function drawGround(ctx, image, G, view, strong) {
+  const a = view.toScreen({ x: 0, y: G }), b = view.toScreen({ x: image.width, y: G });
+  ctx.save();
+  dashedLine(ctx, a, b, strong ? 'rgba(251,191,36,.95)' : 'rgba(180,120,60,.85)', strong ? 3 : 2, [10, 6]);
+  ctx.font = '700 12px -apple-system, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+  outlinedText(ctx, '地面', a.x + 6, a.y - 3, strong ? '#fde68a' : '#e7c9a3');
+  ctx.restore();
+}
+
+function drawScale(ctx, image, H, G, view) {
+  const base = view.toScreen({ x: image.width * 0.08, y: G });
   const h = H * view.s;
   const k = h / 1.0;
   ctx.save();
@@ -239,6 +248,7 @@ export function draw(ctx, st, view, ui) {
   drawHolds(ctx, ui.holds, view, figure && st.mode === 'view');
   if (plan && !plan.stale) drawProblems(ctx, plan, view);
   if (figure) drawFigure(ctx, step, plan.H || ui.H, plan.level, view, plan.stale ? 0.4 : 1);
-  if (ui.showScale) drawScale(ctx, st.image, ui.H, view);
+  drawGround(ctx, st.image, ui.G, view, ui.showScale || ui.showGround);
+  if (ui.showScale) drawScale(ctx, st.image, ui.H, ui.G, view);
   if (ui.loupe) drawLoupe(ctx, st.image, ui.holds, view, ui.loupe, dpr);
 }

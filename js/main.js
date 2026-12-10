@@ -1,6 +1,6 @@
 // 進入點：組裝各模組、綁定 UI 事件、狀態引導。
 import {
-  state, getHolds, holdsChanged, bodyHeightPx, addManualHold, deleteHold, setRole,
+  state, getHolds, getGroundY, holdsChanged, bodyHeightPx, addManualHold, deleteHold, setRole,
   clearHolds, checkpoint, undo, canUndo, clearUndo,
 } from './state.js';
 import { loadImageFile, UserError } from './image.js';
@@ -25,7 +25,7 @@ function requestRender() {
   if (raf) return;
   raf = requestAnimationFrame(() => {
     raf = 0;
-    draw(ctx, state, view, { ...ui, dpr, holds: state.image ? getHolds() : [], H: bodyHeightPx() });
+    draw(ctx, state, view, { ...ui, dpr, holds: state.image ? getHolds() : [], H: bodyHeightPx(), G: getGroundY() });
   });
 }
 
@@ -73,6 +73,11 @@ function updatePanel() {
   $('bodyRange').value = state.body.pct;
   $('bodyOut').textContent = state.body.pct;
   $('figureChk').checked = state.showFigure;
+  if (has) {
+    const gp = (getGroundY() / state.image.height) * 100;
+    $('groundRange').value = gp;
+    $('groundOut').textContent = state.ground.y == null ? `自動（${Math.round(gp)}%）` : `${Math.round(gp)}%`;
+  }
   document.querySelectorAll('#levelSeg button').forEach((b) => b.classList.toggle('active', b.dataset.level === state.level));
 
   const holds = has ? getHolds() : [];
@@ -230,6 +235,31 @@ $('bodyRange').addEventListener('input', (e) => {
 });
 $('bodyRange').addEventListener('change', () => { bodyDirty = false; });
 
+let groundDirty = false, groundTimer = 0;
+const flashGround = () => {
+  ui.showGround = true;
+  clearTimeout(groundTimer);
+  groundTimer = setTimeout(() => { ui.showGround = false; requestRender(); }, 1500);
+};
+$('groundRange').addEventListener('input', (e) => {
+  if (!state.image) return;
+  if (!groundDirty) { checkpoint(); groundDirty = true; }
+  state.ground.y = (+e.target.value / 100) * state.image.height;
+  holdsChanged();
+  flashGround();
+  refresh();
+});
+$('groundRange').addEventListener('change', () => { groundDirty = false; });
+$('groundAutoBtn').addEventListener('click', () => {
+  if (!state.image || state.ground.y == null) return;
+  checkpoint();
+  state.ground.y = null;
+  holdsChanged();
+  flashGround();
+  toast('地面改回自動估計');
+  refresh();
+});
+
 $('levelSeg').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-level]');
   if (!b || b.dataset.level === state.level) return;
@@ -338,7 +368,7 @@ $('computeBtn').addEventListener('click', () => {
   btn.textContent = '計算中…';
   setTimeout(() => {
     const conn = checkConnectivity(holds, H, state.image.height, state.level);
-    const res = conn.ok ? planRoute(holds, H, state.level, state.image.height) : { status: 'failed', steps: [], message: conn.message, gap: conn.gap };
+    const res = conn.ok ? planRoute(holds, H, state.level, getGroundY()) : { status: 'failed', steps: [], message: conn.message, gap: conn.gap };
     state.plan = { ...res, id, H, level: state.level, stale: false };
     state.currentStep = 0;
     if (res.status === 'ok') {

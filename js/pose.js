@@ -90,7 +90,8 @@ export function solvePose(step, H, level) {
       if (P.y + dP.y > maxY) dP.y = maxY - P.y;
     }
     dP.y += D.H * 0.004;                          // 重力：身體下沉
-    if (feetX != null) dP.x += (feetX - P.x) * 0.05; // 重心往腳的支撐範圍靠
+    // 重心：落在雙腳與雙手之間（不被單一腳點拉歪）
+    if (feetX != null) dP.x += ((feetX + (HL.x + HR.x) / 2) / 2 - P.x) * 0.05;
     S = add(S, dS); P = add(P, dP);
     // 軀幹是剛體：維持長度
     const mid = mul(add(S, P), 0.5);
@@ -108,32 +109,50 @@ export function solvePose(step, H, level) {
     return add(P, { x: side * D.legLen * 0.75, y: D.legLen * 0.55 });
   };
 
-  // 手肘：自然下垂（取較低的解），但不越過身體中線（否則雙手 Match 在頭頂時會交叉成 X）。
-  // 手本身伸到另一側時才允許越線。
-  const elbowPick = (side, hand) => (j1, j2) => {
-    const handAcross = side * (hand.x - S.x) < 0;
-    const overhead = hand.y < S.y - 0.15 * H; // 手明顯高過肩膀才需要防交叉
-    const ok = (j) => !overhead || handAcross || side * (j.x - S.x) >= -0.02 * H;
-    const c = [j1, j2].filter(ok);
-    if (c.length === 2) return j1.y >= j2.y ? j1 : j2;
-    if (c.length === 1) return c[0];
-    return side * (j1.x - S.x) >= side * (j2.x - S.x) ? j1 : j2;
+  // 手肘：自然下垂（取較低的解）。不合格的解：越過身體中線（手沒伸到另一側時），
+  // 或手肘高過手（雞翅膀）。兩個解都不合格、或手臂折很緊時，改畫成收肘。
+  const elbowBad = (side, root, hand, j) => {
+    const handAcross = side * (hand.x - S.x) < -0.1 * H;
+    if (!handAcross && side * (j.x - S.x) < -0.02 * H) return true;
+    return j.y < Math.min(root.y, hand.y) - 0.02 * H;
+  };
+  const elbowPick = (side) => (j1, j2, root, end) => {
+    const good = [j1, j2].filter((j) => !elbowBad(side, root, end, j));
+    if (!good.length) {
+      // 都不合格：取偏外側的解，但手肘不高過肩膀與手
+      const j = side * (j1.x - S.x) >= side * (j2.x - S.x) ? j1 : j2;
+      return { x: j.x, y: Math.max(j.y, Math.min(root.y, end.y)) };
+    }
+    return good.length === 2 ? (j1.y >= j2.y ? j1 : j2) : good[0];
   };
   // 膝蓋：朝外（青蛙腿），不往身體內側折
-  const kneePick = (side) => (j1, j2) => (side * (j1.x - P.x) >= side * (j2.x - P.x) ? j1 : j2);
+  // 腿接近水平（腳在側邊、只比髖部低一點），或腳跨到另一側時，膝蓋往上抬，不往下垂或往反方向外張
+  const kneePick = (side) => (j1, j2, root, end) => {
+    const dx = Math.abs(end.x - root.x), dy = end.y - root.y;
+    const crossing = side * (end.x - P.x) < -0.03 * H; // 腳跨到身體另一側
+    if (dy < 0.7 * dx || crossing) return j1.y <= j2.y ? j1 : j2;
+    return side * (j1.x - P.x) >= side * (j2.x - P.x) ? j1 : j2;
+  };
   const arm = (side, root, target) => {
-    const r = ik(root, target, D.armLen / 2, D.armLen / 2, elbowPick(side, target));
-    // 手離肩膀很近（手臂折很緊）：2D 投影下兩個解都不自然，
-    // 改畫成「收肘」：手肘在肩與手中點的下方、略偏外側（前臂其實是朝牆面伸出去）
-    const handAcross = side * (target.x - S.x) < 0;
-    const crossesMid = !handAcross && side * (r.joint.x - S.x) < -0.02 * H;
-    if (len(sub(target, root)) < D.armLen * 0.4 || crossesMid) {
+    const r = ik(root, target, D.armLen / 2, D.armLen / 2, elbowPick(side));
+    // 收肘：手肘在肩與手中點的下方、略偏外側（前臂其實是朝牆面伸出去）
+    if (len(sub(target, root)) < D.armLen * 0.4) {
       const m = mul(add(root, r.end), 0.5);
       r.joint = add(m, { x: side * 0.1 * H, y: 0.08 * H });
     }
     return r;
   };
-  const leg = (side, root, target) => ik(root, target, D.legLen / 2, D.legLen / 2, kneePick(side));
+  const leg = (side, root, target) => {
+    const r = ik(root, target, D.legLen / 2, D.legLen / 2, kneePick(side));
+    // 腿彎很深（蹲姿）：2D 下膝蓋會水平外張，改畫成膝蓋朝前（往牆）略偏外側
+    if (len(sub(target, root)) < D.legLen * 0.75) {
+      const m = mul(add(root, r.end), 0.5);
+      const dx = Math.abs(r.end.x - root.x), dy = r.end.y - root.y;
+      const raise = dy < 0.7 * dx || side * (r.end.x - P.x) < -0.03 * H; // 腿平或跨到另一側：膝蓋往上
+      r.joint = add(m, raise ? { x: 0, y: -0.08 * H } : { x: side * 0.09 * H, y: -0.02 * H });
+    }
+    return r;
+  };
 
   const limbs = {
     LH: arm(-1, Ls, HL),

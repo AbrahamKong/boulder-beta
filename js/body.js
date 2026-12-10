@@ -6,11 +6,11 @@ export const LEVELS = {
   beginner: {
     label: '初學',
     handSpan: 0.80,        // 兩手之間最大距離
-    handMove: 0.60,        // 一隻手單次移動的最大距離（靜態伸手，不跳）
+    handMove: 0.65,        // 一隻手單次移動的最大距離（靜態伸手，不跳）
     footMove: 0.45,        // 一隻腳單次移動的最大距離
     footUp: 0.40,          // 一隻腳單次最多往上抬多少
     footMinBelowHigh: 0.65, // 腳至少要在最高的手下方這麼多（約髖部高度，不做高抬腿）
-    footMinBelowLow: 0.35,  // 腳至少要在較低的手下方這麼多
+    footMinBelowLow: 0.25,  // 腳至少要在較低的手下方這麼多
     maxStretch: 1.05,      // 最高的手到最低的腳的最大垂直距離
     footSpan: 0.70,        // 兩腳之間最大距離
     footSpanY: 0.35,       // 兩腳之間最大高低差（一腳彎、一腳伸直）
@@ -18,6 +18,7 @@ export const LEVELS = {
     allowCross: false,     // 不交叉手、不交叉腳
     flagCost: 2.0,
     allowDoubleSmear: false, // 不做雙腳懸空（只靠手臂）
+    maxTilt: 15,           // 軀幹最大傾斜角（度）
   },
   intermediate: {
     label: '中階',
@@ -34,6 +35,7 @@ export const LEVELS = {
     allowCross: true,      // 允許交叉，但成本高
     flagCost: 1.0,
     allowDoubleSmear: true,
+    maxTilt: 22,
   },
 };
 
@@ -48,7 +50,7 @@ export function bodyDims(H, level = 'beginner') {
     shoulderW: 0.20 * H,
     hipW: 0.12 * H,
     headR: 0.065 * H,
-    maxTilt: 25,               // 軀幹最大傾斜角（度）
+    maxTilt: L.maxTilt,
     handSpan: L.handSpan * H,
     handMove: L.handMove * H,
     footMove: L.footMove * H,

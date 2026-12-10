@@ -56,8 +56,8 @@
       <section class="card">
         <h2>1. 岩點偵測</h2>
         <label class="field">
-          <span>顏色容差 <output id="tolOut">20</output></span>
-          <input id="tolRange" type="range" min="4" max="50" step="1" value="20">
+          <span>顏色容差 <output id="tolOut">28</output></span>
+          <input id="tolRange" type="range" min="4" max="50" step="1" value="28">
         </label>
         <p class="muted" id="holdCount">尚未取色</p>
         <p class="muted small">切到 🎨 取色，點路線上任一顆岩點。漏掉的點用 ➕ 補點，多的用 ✋ 編輯刪除。</p>
@@ -77,6 +77,12 @@
           <input id="bodyRange" type="range" min="12" max="100" step="1" value="40">
         </label>
         <p class="muted small">照片沒有真實尺寸，拖動時畫面左下會出現身高參考人形，調到跟你在照片裡差不多大即可。</p>
+        <label class="field">
+          <span>地面位置 <output id="groundOut">自動</output></span>
+          <input id="groundRange" type="range" min="20" max="100" step="0.5" value="100">
+        </label>
+        <div class="row"><button id="groundAutoBtn" class="btn small-btn">↺ 自動估計地面</button></div>
+        <p class="muted small">棕色虛線是牆底／地面。起攀時腳可以站在地面；如果照片下方還有地墊或黑邊，把它拉到牆的底部。</p>
       </section>
 
       <section class="card">
