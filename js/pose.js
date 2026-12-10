@@ -61,8 +61,10 @@ export function solvePose(step, H, level) {
     Lh = add(P, mul(left, D.hipW / 2)); Rh = add(P, mul(left, -D.hipW / 2));
   };
 
-  // 雙腳都站在地面：就是站姿，直接站直，身體稍微朝手的方向傾
-  const standing = groundL && groundR;
+  // 雙腳都站在地面、手點夠高：就是站姿，直接站直，身體稍微朝手的方向傾。
+  // 手點太低（腰部以下）時是蹲著起攀，交給下面的鬆弛疊代。
+  const handsHigh = groundL && groundR && Math.max(FL.y, FR.y) - Math.max(HL.y, HR.y) >= D.groundMinHand;
+  const standing = handsHigh;
   if (standing) {
     const fy = Math.max(FL.y, FR.y);
     P = { x: feetX, y: fy - D.legLen * 0.95 };
@@ -82,7 +84,7 @@ export function solvePose(step, H, level) {
     // 腿：同理，最短 0.55 腿長（膝蓋角度約 ≥ 65°）；站在地面時腿幾乎伸直
     for (const [hp, ft, onGround] of [[Lh, FL, groundL], [Rh, FR, groundR]]) {
       if (!ft) continue;
-      const v = sub(ft, hp), l = len(v), lim = D.legLen * 0.98, minL = D.legLen * (onGround ? 0.9 : 0.55);
+      const v = sub(ft, hp), l = len(v), lim = D.legLen * 0.98, minL = D.legLen * (onGround && standing ? 0.9 : 0.55);
       if (l > lim) dP = add(dP, mul(v, ((l - lim) / l) * 0.5));
       else if (l < minL) dP = sub(dP, mul(v, ((minL - l) / Math.max(l, 1)) * 0.3));
       // 髖部要在踩點上方

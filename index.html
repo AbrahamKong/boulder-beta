@@ -59,8 +59,9 @@
           <span>顏色容差 <output id="tolOut">28</output></span>
           <input id="tolRange" type="range" min="4" max="50" step="1" value="28">
         </label>
-        <p class="muted" id="holdCount">尚未取色</p>
-        <p class="muted small">切到 🎨 取色，點路線上任一顆岩點。漏掉的點用 ➕ 補點，多的用 ✋ 編輯刪除。</p>
+        <p class="muted"><span id="swatches"></span><span id="holdCount">尚未取色</span></p>
+        <div class="row"><button id="addColorBtn" class="btn small-btn" title="同一條路線的岩點常有亮面和陰影兩種色調，可以多取幾個色">＋ 再加一個顏色</button></div>
+        <p class="muted small">切到 🎨 取色，點路線上一顆顏色飽滿的岩點（避開鎂粉、反光）。誤抓太多就調低容差；漏掉的岩點可以「＋ 再加一個顏色」點它，或用 ➕ 補點，多的用 ✋ 編輯刪除。</p>
       </section>
 
       <section class="card">
@@ -73,10 +74,11 @@
           </div>
         </div>
         <label class="field">
-          <span>身高 ≈ 畫面高度 <output id="bodyOut">40</output>%</span>
+          <span>身高 ≈ 畫面高度 <output id="bodyOut">自動</output></span>
           <input id="bodyRange" type="range" min="12" max="100" step="1" value="40">
         </label>
-        <p class="muted small">照片沒有真實尺寸，拖動時畫面左下會出現身高參考人形，調到跟你在照片裡差不多大即可。</p>
+        <div class="row"><button id="bodyAutoBtn" class="btn small-btn">↺ 自動估計身高</button></div>
+        <p class="muted small">照片沒有真實尺寸。預設依路線高度估計；拖動時地面線上會出現身高參考人形，調到跟照片裡的人差不多大最準。</p>
         <label class="field">
           <span>地面位置 <output id="groundOut">自動</output></span>
           <input id="groundRange" type="range" min="20" max="100" step="0.5" value="100">

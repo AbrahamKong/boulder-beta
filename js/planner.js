@@ -73,8 +73,7 @@ export function planRoute(holds, H, level = 'beginner', groundY = Infinity) {
     for (const f of [lf, rf]) {
       if (f === SMEAR) continue;
       if (f === GROUND) {
-        if (G - hiY > D.standReach) return false;    // 站在地上搆不到
-        if (G - loY < D.groundMinHand) return false; // 手點太低，站著會縮成一團
+        if (G - hiY > D.standReach) return false; // 站在地上搆不到（手點太低時改成蹲著起攀）
         continue;
       }
       if (f === lh || f === rh) return false;
@@ -104,7 +103,9 @@ export function planRoute(holds, H, level = 'beginner', groundY = Infinity) {
     if (lf >= 0 && lf === rf) c += 0.6; // 雙腳擠同一點
     const smear = (lf === SMEAR) + (rf === SMEAR);
     c += smear === 1 ? D.flagCost : smear === 2 ? 4 : 0;
-    c += ((lf === GROUND) + (rf === GROUND)) * 0.3; // 鼓勵離地上牆
+    const onGround = (lf === GROUND) + (rf === GROUND);
+    c += onGround * 0.3; // 鼓勵離地上牆
+    if (onGround && G - Math.max(Y[lh], Y[rh]) < D.groundMinHand) c += 0.5; // 蹲著起攀
     const fxs = [lf, rf].filter((f) => f >= 0).map((f) => X[f]);
     if (fxs.length) {
       const fx = fxs.reduce((a, b) => a + b, 0) / fxs.length;
@@ -150,7 +151,10 @@ export function planRoute(holds, H, level = 'beginner', groundY = Infinity) {
   }
 
   const feet0 = startFeet(lh0, rh0);
-  if (!feet0) return fail('起攀點太高：站在地上搆不到，附近也沒有可以踩的腳點。請 ➕ 補腳點或改起攀點。');
+  if (!feet0) {
+    return fail(`起攀點太高：以目前的身高設定，站在地上搆不到，附近也沒有可以踩的腳點。`
+      + `如果照片裡的人看起來搆得到，代表身高或地面位置設錯了，請對照參考人形調整；或 ➕ 補腳點、改起攀點。`);
+  }
   const s0 = [lh0, rh0, ...feet0];
   const M = n + 2;
   const key = (s) => ((s[0] * M + s[1]) * M + (s[2] + 2)) * M + (s[3] + 2);

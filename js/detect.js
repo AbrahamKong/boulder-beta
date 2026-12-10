@@ -24,20 +24,73 @@ export function buildLab({ data, width, height }) {
 
 const median = (arr) => { arr.sort((a, b) => a - b); return arr[arr.length >> 1]; };
 
-/** 以 (x, y)（分析座標）為中心取 7×7 區域的中位數色值。 */
-export function sampleSeed(lab, x, y, rad = 3) {
+const dE = (p, q, wL = 1) => Math.hypot((p.L - q.L) * wL, p.a - q.a, p.b - q.b);
+
+function collect(lab, cx, cy, r0, r1) {
   const { L, A, B, width, height } = lab;
-  const ls = [], as = [], bs = [];
-  const cx = Math.round(x), cy = Math.round(y);
-  for (let yy = cy - rad; yy <= cy + rad; yy++) {
-    for (let xx = cx - rad; xx <= cx + rad; xx++) {
+  const out = [];
+  const R = Math.ceil(r1);
+  for (let yy = cy - R; yy <= cy + R; yy++) {
+    for (let xx = cx - R; xx <= cx + R; xx++) {
       if (xx < 0 || yy < 0 || xx >= width || yy >= height) continue;
+      const d = Math.hypot(xx - cx, yy - cy);
+      if (d < r0 || d > r1) continue;
       const i = yy * width + xx;
-      ls.push(L[i]); as.push(A[i]); bs.push(B[i]);
+      out.push({ L: L[i], a: A[i], b: B[i] });
     }
   }
-  if (!ls.length) return null;
-  return { L: median(ls), a: median(as), b: median(bs) };
+  return out;
+}
+
+const medianColor = (px) => ({
+  L: median(px.map((p) => p.L)), a: median(px.map((p) => p.a)), b: median(px.map((p) => p.b)),
+});
+
+/**
+ * 取樣色（分析座標）。小岩點常比取樣範圍還小，直接取中位數會混進牆面顏色，
+ * 所以比較「中心」與「外圈」：
+ * - 兩者相近：點在大岩點／volume 內部，直接用中心的中位數。
+ * - 兩者不同：只取中心裡跟外圈（牆面）差最多的一半像素，那才是岩點本身。
+ * @param pxPerDisplay 分析像素 / 顯示像素，用來把半徑換算成固定的螢幕尺寸
+ */
+export function sampleSeed(lab, x, y, pxPerDisplay = 1) {
+  const cx = Math.round(x), cy = Math.round(y);
+  const rIn = Math.max(1.5, 6 * pxPerDisplay);
+  const inner = collect(lab, cx, cy, 0, rIn);
+  if (!inner.length) return null;
+  const ring = collect(lab, cx, cy, Math.max(rIn + 2, 14 * pxPerDisplay), Math.max(rIn + 4, 22 * pxPerDisplay));
+  const mi = medianColor(inner);
+  if (!ring.length) return mi;
+  const bg = medianColor(ring);
+  if (dE(mi, bg, 0.5) < 10) {
+    // 點在大岩點／volume 內部：擴大範圍，取彩度最高的 30%（排除鎂粉、反光造成的泛白）
+    const all = collect(lab, cx, cy, 0, Math.max(rIn + 4, 22 * pxPerDisplay));
+    return vivid(all, 0.3);
+  }
+  // 點在小岩點上：在稍大的範圍內排除「像牆面」的像素，剩下的就是岩點本身，
+  // 再取彩度最高的 30%（岩點中央常有鎂粉泛白，真正的顏色在邊緣）
+  const thr = 0.5 * dE(mi, bg, 0.5);
+  const disk = collect(lab, cx, cy, 0, Math.max(rIn + 4, 22 * pxPerDisplay));
+  const blob = disk.filter((p) => dE(p, bg, 0.5) > thr);
+  return vivid(blob.length ? blob : inner, 0.3);
+}
+
+const chroma = (p) => Math.hypot(p.a, p.b);
+// 取彩度最高的一部分像素的中位數；整體偏黑白灰（彩度 < 12）時直接取中位數
+function vivid(px, frac) {
+  const m = medianColor(px);
+  if (chroma(m) < 12) return m;
+  const top = [...px].sort((u, v) => chroma(v) - chroma(u)).slice(0, Math.max(1, Math.ceil(px.length * frac)));
+  return medianColor(top);
+}
+
+/** Lab → sRGB（給介面顯示取樣色色塊用） */
+export function labToRgb({ L, a, b }) {
+  const fy = (L + 16) / 116, fx = fy + a / 500, fz = fy - b / 200;
+  const inv = (t) => (t ** 3 > 0.008856 ? t ** 3 : (t - 16 / 116) / 7.787);
+  const X = inv(fx) * 0.95047, Y = inv(fy), Z = inv(fz) * 1.08883;
+  const lin = [3.2406 * X - 1.5372 * Y - 0.4986 * Z, -0.9689 * X + 1.8758 * Y + 0.0415 * Z, 0.0557 * X - 0.204 * Y + 1.057 * Z];
+  return lin.map((c) => Math.round(255 * Math.min(1, Math.max(0, c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055))));
 }
 
 function erode(m, w, h) {
@@ -65,23 +118,29 @@ function dilate(m, w, h) {
 const MAX_HOLDS = 250;
 
 /**
- * @param an   image.analysis
- * @param seed {L,a,b}
- * @param tol  ΔE 容差
+ * @param an    image.analysis
+ * @param seeds [{L,a,b}]（可以多個顏色，結果取聯集）
+ * @param tol   ΔE 容差
  * @returns { holds, info: { count, large, tooMany } }（holds 為顯示座標）
  */
-export function detectHolds(an, seed, tol) {
+export function detectHolds(an, seeds, tol) {
+  if (!Array.isArray(seeds)) seeds = [seeds];
   const { width: w, height: h, lab } = an;
   const { L, A, B } = lab;
   const n = w * h;
-  const achromatic = Math.hypot(seed.a, seed.b) < 12; // 黑白灰岩點：靠亮度判斷
-  const wL = achromatic ? 1.0 : 0.45;                  // 彩色岩點：降低亮度權重，容忍陰影與反光
   const t2 = tol * tol;
 
   let mask = new Uint8Array(n);
-  for (let i = 0; i < n; i++) {
-    const dL = (L[i] - seed.L) * wL, da = A[i] - seed.a, db = B[i] - seed.b;
-    if (dL * dL + da * da + db * db <= t2) mask[i] = 1;
+  for (const seed of seeds) {
+    const achromatic = Math.hypot(seed.a, seed.b) < 12; // 黑白灰岩點：靠亮度判斷
+    const wL = achromatic ? 1.0 : 0.45;                  // 彩色岩點：降低亮度權重，容忍陰影與反光
+    // 彩色岩點：候選像素的彩度至少要有取樣色的 45%，排除泛白的鎂粉、反光與灰牆
+    const minC2 = achromatic ? 0 : (0.45 * Math.hypot(seed.a, seed.b)) ** 2;
+    for (let i = 0; i < n; i++) {
+      if (mask[i]) continue;
+      const dL = (L[i] - seed.L) * wL, da = A[i] - seed.a, db = B[i] - seed.b;
+      if (dL * dL + da * da + db * db <= t2 && A[i] * A[i] + B[i] * B[i] >= minC2) mask[i] = 1;
+    }
   }
   mask = dilate(erode(mask, w, h), w, h); // open：去雜點
   mask = erode(dilate(mask, w, h), w, h); // close：補小洞
@@ -111,7 +170,12 @@ export function detectHolds(an, seed, tol) {
   const minA = Math.max(10, n * 0.00004);
   const maxA = n * 0.04;
   const large = comps.filter((c) => c.area > maxA).length;
-  comps = comps.filter((c) => c.area >= minA && c.area <= maxA);
+  // 形狀：岩點大致是實心的團塊；細長或空心的（色塊交界、陰影邊緣）不算
+  const compact = (c) => {
+    const bw = c.x1 - c.x0 + 1, bh = c.y1 - c.y0 + 1;
+    return c.area / (bw * bh) >= 0.25 && Math.max(bw, bh) / Math.min(bw, bh) <= 5;
+  };
+  comps = comps.filter((c) => c.area >= minA && c.area <= maxA && compact(c));
 
   // 合併幾乎相連的碎片（反光或陰影常把一顆岩點／volume 切成好幾塊）。
   // 容許間距依較大那塊的尺寸放寬，大 volume 的碎片會合併，相鄰的小岩點不會。

@@ -4,13 +4,13 @@
 export const state = {
   image: null,        // { canvas, width, height, analysis }
   mode: 'pick',       // 'pick' | 'add' | 'edit' | 'view'
-  detect: { seed: null, seedPt: null, tolerance: 28 },
+  detect: { seeds: [], tolerance: 28 }, // seeds：取樣色（可多個）
   detectInfo: null,   // { count, large, tooMany }
   autoHolds: [],      // 顏色偵測結果
   manualAdds: [],     // 手動補的點
   suppressed: [],     // 被手動刪掉的自動點位置 [{x,y}]
   roleOverrides: [],  // 手動指定角色 [{x,y,role}]
-  body: { pct: 40 },  // 身高佔畫面高度的百分比
+  body: { pct: null }, // 身高佔畫面高度的百分比；null = 依路線自動估計
   level: 'beginner',  // 'beginner' | 'intermediate'
   ground: { y: null }, // 地面高度（圖片座標）；null = 自動估計
   plan: null,         // { status, steps, message, gap, stuck, stale }
@@ -22,14 +22,21 @@ let nextManualId = 1;
 export const newManualId = () => 'm' + (nextManualId++);
 
 export function bodyHeightPx() {
-  return state.image ? (state.image.height * state.body.pct) / 100 : 0;
+  if (!state.image) return 0;
+  if (state.body.pct != null) return (state.image.height * state.body.pct) / 100;
+  getHolds();
+  return bodyCache;
 }
+
+/** 目前生效的身高百分比（自動時為估計值）。 */
+export const bodyPct = () => (state.image ? (bodyHeightPx() / state.image.height) * 100 : 40);
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 // ---------- 合併岩點 ----------
 let cache = null;
 let groundCache = 0;
+let bodyCache = 0;
 
 /** 目前生效的地面高度（圖片座標）。 */
 export function getGroundY() {
@@ -56,11 +63,22 @@ function matchHold(holds, p) {
 /** 回傳目前生效的岩點清單（含角色與編號）。 */
 export function getHolds() {
   if (cache) return cache;
-  const H = bodyHeightPx();
+  if (!state.image) return [];
   const auto = state.autoHolds.filter(
     (h) => !state.suppressed.some((p) => dist(p, h) <= Math.max(h.r, 6))
   );
   const all = [...auto, ...state.manualAdds].map((h) => ({ ...h, role: 'normal', roleAuto: false, roleSet: false }));
+
+  // 身高：手動指定，或依路線自動估計。一般岩壁約 4～4.5 m、人約 1.6～1.7 m，
+  // 所以身高 ≈ 最低到最高岩點距離的 45%（限制在畫面高度 12%～60%）
+  const imgH = state.image.height;
+  let H;
+  if (state.body.pct != null) H = (imgH * state.body.pct) / 100;
+  else if (all.length >= 3) {
+    const ys = all.map((h) => h.y);
+    H = Math.min(0.6 * imgH, Math.max(0.12 * imgH, 0.45 * (Math.max(...ys) - Math.min(...ys))));
+  } else H = 0.4 * imgH;
+  bodyCache = H;
 
   // 地面：手動指定，或自動估計為最低岩點再往下約 0.15 身高（照片底部常常是地墊或黑邊，不是牆底）
   groundCache = state.ground.y != null ? state.ground.y
@@ -135,10 +153,10 @@ export function clearHolds() {
   state.manualAdds = [];
   state.suppressed = [];
   state.roleOverrides = [];
-  state.detect.seed = null;
-  state.detect.seedPt = null;
+  state.detect.seeds = [];
   state.detectInfo = null;
   state.ground = { y: null };
+  state.body = { pct: null };
   state.plan = null;
   state.currentStep = 0;
   holdsChanged();

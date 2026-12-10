@@ -1,10 +1,10 @@
 // 進入點：組裝各模組、綁定 UI 事件、狀態引導。
 import {
-  state, getHolds, getGroundY, holdsChanged, bodyHeightPx, addManualHold, deleteHold, setRole,
+  state, getHolds, getGroundY, holdsChanged, bodyHeightPx, bodyPct, addManualHold, deleteHold, setRole,
   clearHolds, checkpoint, undo, canUndo, clearUndo,
 } from './state.js';
 import { loadImageFile, UserError } from './image.js';
-import { sampleSeed, detectHolds } from './detect.js';
+import { sampleSeed, detectHolds, labToRgb } from './detect.js';
 import { checkConnectivity } from './graph.js';
 import { planRoute } from './planner.js';
 import { Viewport, attachGestures } from './viewport.js';
@@ -48,7 +48,8 @@ function guideText() {
   if (!state.image) return ['', false];
   const holds = getHolds();
   const plan = state.plan;
-  if (state.mode === 'pick' && !state.detect.seed && !holds.length) return ['🎨 點一下你要爬的路線顏色的任一顆岩點', false];
+  if (state.mode === 'pick' && ui.addColor) return ['🎨 點一下要加入的顏色（例如漏抓的岩點）', false];
+  if (state.mode === 'pick' && !state.detect.seeds.length && !holds.length) return ['🎨 點一下你要爬的路線顏色的任一顆岩點', false];
   if (holds.length < 2) return [`目前只有 ${holds.length} 顆岩點：調整容差，或用 ➕ 補點`, true];
   if (state.mode === 'add') return ['➕ 點擊新增岩點（觸控可長按開放大鏡）', false];
   if (state.mode === 'edit') return ['✋ 點岩點：刪除／設為起攀／設為完攀', false];
@@ -70,8 +71,9 @@ function updatePanel() {
   $('undoBtn').disabled = !canUndo();
   $('tolRange').value = state.detect.tolerance;
   $('tolOut').textContent = state.detect.tolerance;
-  $('bodyRange').value = state.body.pct;
-  $('bodyOut').textContent = state.body.pct;
+  const bp = bodyPct();
+  $('bodyRange').value = bp;
+  $('bodyOut').textContent = state.body.pct == null ? `自動（${Math.round(bp)}%）` : `${Math.round(bp)}%`;
   $('figureChk').checked = state.showFigure;
   if (has) {
     const gp = (getGroundY() / state.image.height) * 100;
@@ -83,13 +85,29 @@ function updatePanel() {
   const holds = has ? getHolds() : [];
   const info = state.detectInfo;
   let countText = '尚未取色';
-  if (has && (state.detect.seed || holds.length)) {
+  if (has && (state.detect.seeds.length || holds.length)) {
     const manual = holds.filter((h) => h.source === 'manual').length;
     countText = `目前 ${holds.length} 顆岩點（手動補 ${manual} 顆）`;
     if (info?.large) countText += `｜⚠️ ${info.large} 塊大面積區域被略過（可能是牆面或 volume）`;
     if (info?.tooMany) countText += '｜⚠️ 候選太多，建議調低容差';
   }
   $('holdCount').textContent = countText;
+  const sw = $('swatches');
+  const swSig = has ? JSON.stringify(state.detect.seeds) : '';
+  if (sw.dataset.sig !== swSig) {
+    sw.dataset.sig = swSig;
+    sw.innerHTML = '';
+    for (const sd of has ? state.detect.seeds : []) {
+      const [r, g, b] = labToRgb(sd);
+      const el = document.createElement('span');
+      el.className = 'swatch';
+      el.title = '取到的顏色';
+      el.style.background = `rgb(${r},${g},${b})`;
+      sw.append(el);
+    }
+  }
+  $('addColorBtn').disabled = !has || !state.detect.seeds.length;
+  $('addColorBtn').classList.toggle('on', !!ui.addColor);
 
   const [g, warn] = guideText();
   $('guide').textContent = g;
@@ -194,8 +212,8 @@ stage.addEventListener('drop', (e) => {
 
 // ---------- 偵測 ----------
 function redetect() {
-  if (!state.image || !state.detect.seed) return;
-  const res = detectHolds(state.image.analysis, state.detect.seed, state.detect.tolerance);
+  if (!state.image || !state.detect.seeds.length) return;
+  const res = detectHolds(state.image.analysis, state.detect.seeds, state.detect.tolerance);
   state.autoHolds = res.holds;
   state.detectInfo = res.info;
   holdsChanged();
@@ -203,15 +221,24 @@ function redetect() {
 
 function pickColor(p) {
   const an = state.image.analysis;
-  const seed = sampleSeed(an.lab, p.x * an.scale, p.y * an.scale);
+  const seed = sampleSeed(an.lab, p.x * an.scale, p.y * an.scale, an.scale);
   if (!seed) return;
   checkpoint();
-  state.detect.seed = seed;
-  state.detect.seedPt = p;
+  const adding = ui.addColor && state.detect.seeds.length;
+  state.detect.seeds = adding ? [...state.detect.seeds, seed] : [seed];
+  ui.addColor = false;
   redetect();
   const n = getHolds().length;
-  toast(n ? `找到 ${n} 顆候選岩點，可用容差微調` : '沒找到相近顏色，試著調大容差或點岩點中央');
+  if (adding) toast(`已加入顏色（共 ${state.detect.seeds.length} 色），目前 ${n} 顆岩點`);
+  else toast(n ? `找到 ${n} 顆候選岩點，可用容差微調` : '沒找到相近顏色，試著調大容差或點岩點中央');
 }
+
+$('addColorBtn').addEventListener('click', () => {
+  if (!state.image || !state.detect.seeds.length) return;
+  ui.addColor = !ui.addColor;
+  if (ui.addColor) state.mode = 'pick';
+  refresh();
+});
 
 let tolTimer = 0, tolDirty = false;
 $('tolRange').addEventListener('input', (e) => {
@@ -234,6 +261,17 @@ $('bodyRange').addEventListener('input', (e) => {
   refresh();
 });
 $('bodyRange').addEventListener('change', () => { bodyDirty = false; });
+$('bodyAutoBtn').addEventListener('click', () => {
+  if (state.body.pct == null) return;
+  checkpoint();
+  state.body.pct = null;
+  holdsChanged();
+  ui.showScale = true;
+  clearTimeout(scaleTimer);
+  scaleTimer = setTimeout(() => { ui.showScale = false; requestRender(); }, 1500);
+  toast('身高改回依路線自動估計');
+  refresh();
+});
 
 let groundDirty = false, groundTimer = 0;
 const flashGround = () => {

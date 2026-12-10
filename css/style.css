@@ -92,6 +92,8 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .field input[type="range"] { width: 100%; accent-color: var(--accent); }
 .row { display: flex; gap: 8px; align-items: center; }
 .row.nav { justify-content: space-between; margin: 8px 0; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1px solid #fff8; vertical-align: -2px; margin-right: 6px; }
+.btn.small-btn.on { border-color: var(--accent); color: #fde68a; }
 .counter { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
 .check { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); }
 .muted { color: var(--muted); font-size: 13px; margin: 6px 0 0; }

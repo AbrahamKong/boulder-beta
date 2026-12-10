@@ -2,7 +2,7 @@
 import { buildLab } from './detect.js';
 
 const DISPLAY_MAX = 2048;   // 顯示圖最長邊（避免 iOS canvas 記憶體上限）
-const ANALYSIS_MAX = 720;   // 顏色分析用小圖最長邊
+const ANALYSIS_PIXELS = 1.2e6; // 顏色分析用小圖的像素上限（小岩點才不會只剩 2～3 像素）
 
 export class UserError extends Error {}
 
@@ -40,7 +40,8 @@ export async function loadImageFile(file) {
   if (!img.naturalWidth || !img.naturalHeight) throw new UserError('圖片尺寸是 0，可能檔案已損毀。');
 
   const canvas = scaled(img, img.naturalWidth, img.naturalHeight, DISPLAY_MAX);
-  const small = scaled(canvas, canvas.width, canvas.height, ANALYSIS_MAX);
+  const k = Math.min(1, Math.sqrt(ANALYSIS_PIXELS / (canvas.width * canvas.height)));
+  const small = scaled(canvas, canvas.width, canvas.height, Math.max(canvas.width, canvas.height) * k);
   const data = small.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, small.width, small.height);
 
   return {
