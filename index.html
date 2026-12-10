@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14161a">
+  <title>Boulder Beta｜抱石路線火柴人</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>🧗 Boulder Beta</h1>
+    <div class="toolbar" role="toolbar" aria-label="工具列">
+      <label class="btn primary" title="上傳岩壁照片">
+        📷<span>上傳</span>
+        <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
+      </label>
+      <div class="seg" id="modeSeg" role="group" aria-label="模式">
+        <button data-mode="pick" title="取色：點一下路線顏色的岩點">🎨<span>取色</span></button>
+        <button data-mode="add" title="補點：點擊新增漏掉的岩點">➕<span>補點</span></button>
+        <button data-mode="edit" title="編輯：點岩點可刪除或設為起攀/完攀">✋<span>編輯</span></button>
+        <button data-mode="view" title="檢視：只拖曳縮放">👁<span>檢視</span></button>
+      </div>
+      <button id="undoBtn" class="btn" title="復原 (Ctrl/⌘+Z)">↶<span>復原</span></button>
+      <button id="fitBtn" class="btn" title="全圖顯示">⤢<span>全圖</span></button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="stage" id="stage">
+      <canvas id="canvas" aria-label="岩壁畫布"></canvas>
+      <div class="empty" id="emptyState">
+        <p class="big">📷</p>
+        <p>上傳一張抱石岩壁照片開始</p>
+        <label class="btn primary">選擇照片
+          <input id="fileInput2" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
+        </label>
+        <p class="muted">支援 JPG / PNG / WebP，也可以直接拖曳到這裡。照片只在你的瀏覽器裡處理，不會上傳。</p>
+      </div>
+      <div class="guide" id="guide" aria-live="polite"></div>
+      <div class="stepbar" id="stepBar" hidden>
+        <button id="prev2" title="上一步">◀</button>
+        <span id="counter2"></span>
+        <button id="next2" title="下一步">▶</button>
+      </div>
+      <div class="hold-menu" id="holdMenu" hidden>
+        <div class="hold-menu-title" id="holdMenuTitle"></div>
+        <button data-role="start">🟢 起攀</button>
+        <button data-role="top">🏁 完攀</button>
+        <button data-role="normal">⚪ 一般</button>
+        <button data-act="delete" class="danger">🗑 刪除</button>
+      </div>
+    </section>
+
+    <aside class="panel">
+      <section class="card">
+        <h2>1. 岩點偵測</h2>
+        <label class="field">
+          <span>顏色容差 <output id="tolOut">20</output></span>
+          <input id="tolRange" type="range" min="4" max="50" step="1" value="20">
+        </label>
+        <p class="muted" id="holdCount">尚未取色</p>
+        <p class="muted small">切到 🎨 取色，點路線上任一顆岩點。漏掉的點用 ➕ 補點，多的用 ✋ 編輯刪除。</p>
+      </section>
+
+      <section class="card">
+        <h2>2. 身形比例</h2>
+        <label class="field">
+          <span>身高 ≈ 畫面高度 <output id="bodyOut">40</output>%</span>
+          <input id="bodyRange" type="range" min="12" max="100" step="1" value="40">
+        </label>
+        <p class="muted small">照片沒有真實尺寸，拖動時畫面左下會出現身高參考人形，調到跟你在照片裡差不多大即可。</p>
+      </section>
+
+      <section class="card">
+        <h2>3. 分步路線</h2>
+        <div class="row">
+          <button id="computeBtn" class="btn primary wide">▶ 計算路線</button>
+        </div>
+        <p class="status" id="planStatus"></p>
+        <div class="row nav">
+          <button id="prevBtn" class="btn" title="上一步 (←)">◀ 上一步</button>
+          <span id="stepCounter" class="counter">– / –</span>
+          <button id="nextBtn" class="btn" title="下一步 (→)">下一步 ▶</button>
+        </div>
+        <label class="check"><input id="figureChk" type="checkbox" checked> 顯示火柴人</label>
+        <ol class="steps" id="stepList"></ol>
+      </section>
+
+      <section class="card">
+        <h2>重來</h2>
+        <div class="row">
+          <button id="clearHoldsBtn" class="btn">清除岩點</button>
+          <button id="resetBtn" class="btn danger">全部重來</button>
+        </div>
+        <p class="muted small legend">
+          <span class="dot start"></span>起攀 <span class="dot top"></span>完攀 <span class="dot normal"></span>一般（虛線＝自動推估）<br>
+          <span class="lab lh">LH</span>左手 <span class="lab rh">RH</span>右手 <span class="lab lf">LF</span>左腳 <span class="lab rf">RF</span>右腳
+        </p>
+        <p class="muted small">⚠️ 自動產生的 beta 只是參考，不是安全指導。</p>
+      </section>
+    </aside>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,154 @@
+// 集中狀態、合併後的岩點清單、Undo 快照。
+// 岩點座標一律是「顯示圖」的像素座標，與畫面縮放無關。
+
+export const state = {
+  image: null,        // { canvas, width, height, analysis }
+  mode: 'pick',       // 'pick' | 'add' | 'edit' | 'view'
+  detect: { seed: null, seedPt: null, tolerance: 20 },
+  detectInfo: null,   // { count, large, tooMany }
+  autoHolds: [],      // 顏色偵測結果
+  manualAdds: [],     // 手動補的點
+  suppressed: [],     // 被手動刪掉的自動點位置 [{x,y}]
+  roleOverrides: [],  // 手動指定角色 [{x,y,role}]
+  body: { pct: 40 },  // 身高佔畫面高度的百分比
+  plan: null,         // { status, steps, message, gap, stuck, stale }
+  currentStep: 0,
+  showFigure: true,
+};
+
+let nextManualId = 1;
+export const newManualId = () => 'm' + (nextManualId++);
+
+export function bodyHeightPx() {
+  return state.image ? (state.image.height * state.body.pct) / 100 : 0;
+}
+
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+// ---------- 合併岩點 ----------
+let cache = null;
+
+/** 岩點或角色有變動時呼叫：清除快取，並把現有路線標記為過期。 */
+export function holdsChanged() {
+  cache = null;
+  if (state.plan) state.plan.stale = true;
+}
+
+function matchHold(holds, p) {
+  let best = null, bd = Infinity;
+  for (const h of holds) {
+    const d = dist(h, p);
+    if (d <= Math.max(h.r, 10) && d < bd) { best = h; bd = d; }
+  }
+  return best;
+}
+
+/** 回傳目前生效的岩點清單（含角色與編號）。 */
+export function getHolds() {
+  if (cache) return cache;
+  const H = bodyHeightPx();
+  const auto = state.autoHolds.filter(
+    (h) => !state.suppressed.some((p) => dist(p, h) <= Math.max(h.r, 6))
+  );
+  const all = [...auto, ...state.manualAdds].map((h) => ({ ...h, role: 'normal', roleAuto: false, roleSet: false }));
+
+  for (const o of state.roleOverrides) {
+    const h = matchHold(all, o);
+    if (h) { h.role = o.role; h.roleSet = true; }
+  }
+
+  const free = (h) => h.role === 'normal' && !h.roleSet;
+  if (all.length >= 2) {
+    if (!all.some((h) => h.role === 'top')) {
+      const c = all.filter(free).sort((a, b) => a.y - b.y)[0];
+      if (c) { c.role = 'top'; c.roleAuto = true; }
+    }
+    if (!all.some((h) => h.role === 'start')) {
+      const top = all.find((h) => h.role === 'top');
+      const c = all.filter(free);
+      if (c.length) {
+        // 起攀手點：不是最低點（那通常是腳點），而是底部往上約半個身高的位置
+        const yMax = Math.max(...all.map((h) => h.y));
+        const topY = top ? top.y : Math.min(...all.map((h) => h.y));
+        const target = Math.max(yMax - 0.45 * H, topY + (yMax - topY) * 0.5);
+        c.sort((a, b) => Math.abs(a.y - target) - Math.abs(b.y - target));
+        c[0].role = 'start'; c[0].roleAuto = true;
+      }
+    }
+  }
+
+  [...all].sort((a, b) => b.y - a.y).forEach((h, i) => { h.num = i + 1; });
+  cache = all;
+  return all;
+}
+
+// ---------- 編輯動作 ----------
+export function addManualHold(p, r) {
+  state.manualAdds.push({ id: newManualId(), x: p.x, y: p.y, r, source: 'manual' });
+  holdsChanged();
+}
+
+function removeOverridesFor(hold) {
+  state.roleOverrides = state.roleOverrides.filter((o) => dist(o, hold) > Math.max(hold.r, 10));
+}
+
+export function deleteHold(hold) {
+  if (hold.source === 'manual') {
+    state.manualAdds = state.manualAdds.filter((h) => h.id !== hold.id);
+  } else {
+    state.suppressed.push({ x: hold.x, y: hold.y });
+  }
+  removeOverridesFor(hold);
+  holdsChanged();
+}
+
+export function setRole(hold, role) {
+  removeOverridesFor(hold);
+  if (role === 'top') {
+    state.roleOverrides = state.roleOverrides.filter((o) => o.role !== 'top');
+  } else if (role === 'start') {
+    const starts = state.roleOverrides.filter((o) => o.role === 'start');
+    if (starts.length >= 2) state.roleOverrides.splice(state.roleOverrides.indexOf(starts[0]), 1);
+  }
+  state.roleOverrides.push({ x: hold.x, y: hold.y, role });
+  holdsChanged();
+}
+
+export function clearHolds() {
+  state.autoHolds = [];
+  state.manualAdds = [];
+  state.suppressed = [];
+  state.roleOverrides = [];
+  state.detect.seed = null;
+  state.detect.seedPt = null;
+  state.detectInfo = null;
+  state.plan = null;
+  state.currentStep = 0;
+  holdsChanged();
+}
+
+// ---------- Undo ----------
+const undoStack = [];
+const UNDO_MAX = 50;
+
+function snapshot() {
+  const { autoHolds, manualAdds, suppressed, roleOverrides, detect, detectInfo, body } = state;
+  return JSON.stringify({ autoHolds, manualAdds, suppressed, roleOverrides, detect, detectInfo, body });
+}
+
+/** 在修改前呼叫，保存目前狀態。 */
+export function checkpoint() {
+  undoStack.push(snapshot());
+  if (undoStack.length > UNDO_MAX) undoStack.shift();
+}
+
+export function undo() {
+  const s = undoStack.pop();
+  if (!s) return false;
+  Object.assign(state, JSON.parse(s));
+  holdsChanged();
+  return true;
+}
+
+export const canUndo = () => undoStack.length > 0;
+export const clearUndo = () => { undoStack.length = 0; };
