@@ -64,7 +64,14 @@
       </section>
 
       <section class="card">
-        <h2>2. 身形比例</h2>
+        <h2>2. 身形與程度</h2>
+        <div class="field">
+          <span>攀爬程度</span>
+          <div class="seg level" id="levelSeg" role="group" aria-label="攀爬程度">
+            <button data-level="beginner" title="不跳、不交叉、腳不抬過髖部">🌱 初學</button>
+            <button data-level="intermediate" title="伸得更遠、可以高抬腿與交叉">🔥 中階</button>
+          </div>
+        </div>
         <label class="field">
           <span>身高 ≈ 畫面高度 <output id="bodyOut">40</output>%</span>
           <input id="bodyRange" type="range" min="12" max="100" step="1" value="40">

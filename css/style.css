@@ -39,6 +39,8 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .btn.danger { color: #fca5a5; }
 .btn.wide { width: 100%; justify-content: center; padding: 10px; font-size: 15px; }
 .seg { display: inline-flex; }
+.seg.level button { flex: 1; justify-content: center; }
+.seg.level { width: 100%; }
 .seg button { border-radius: 0; margin-left: -1px; }
 .seg button:first-child { border-radius: 8px 0 0 8px; margin-left: 0; }
 .seg button:last-child { border-radius: 0 8px 8px 0; }
