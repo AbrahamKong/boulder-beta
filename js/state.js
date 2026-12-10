@@ -70,13 +70,13 @@ export function getHolds() {
   const all = [...auto, ...state.manualAdds].map((h) => ({ ...h, role: 'normal', roleAuto: false, roleSet: false }));
 
   // 身高：手動指定，或依路線自動估計。一般岩壁約 4～4.5 m、人約 1.6～1.7 m，
-  // 所以身高 ≈ 最低到最高岩點距離的 45%（限制在畫面高度 12%～60%）
+  // 所以身高 ≈ 最低到最高岩點距離的 50%（限制在畫面高度 12%～60%）
   const imgH = state.image.height;
   let H;
   if (state.body.pct != null) H = (imgH * state.body.pct) / 100;
   else if (all.length >= 3) {
     const ys = all.map((h) => h.y);
-    H = Math.min(0.6 * imgH, Math.max(0.12 * imgH, 0.45 * (Math.max(...ys) - Math.min(...ys))));
+    H = Math.min(0.6 * imgH, Math.max(0.12 * imgH, 0.5 * (Math.max(...ys) - Math.min(...ys))));
   } else H = 0.4 * imgH;
   bodyCache = H;
 
@@ -100,12 +100,15 @@ export function getHolds() {
       const top = all.find((h) => h.role === 'top');
       const c = all.filter(free);
       if (c.length) {
-        // 起攀手點：站在地上（照片底部）伸手約頭頂高度的位置，
+        // 起攀手點：站在地上時約頭頂高度的位置（雙手抓好、雙腳再踩上低處的腳點），
         // 不是最低點（那通常是腳點）
         const groundY = groundCache;
         const topY = top ? top.y : Math.min(...all.map((h) => h.y));
-        const target = Math.max(groundY - 0.9 * H, topY + (groundY - topY) * 0.4);
-        c.sort((a, b) => Math.abs(a.y - target) - Math.abs(b.y - target));
+        const target = Math.max(groundY - 0.8 * H, topY + (groundY - topY) * 0.4);
+        // 越接近目標高度越好；偏離路線中心、或很小顆（多半是腳點）的扣分
+        const cx = all.reduce((t, h) => t + h.x, 0) / all.length;
+        const score = (h) => Math.abs(h.y - target) + 0.3 * Math.abs(h.x - cx) - h.r;
+        c.sort((a, b) => score(a) - score(b));
         c[0].role = 'start'; c[0].roleAuto = true;
       }
     }

@@ -16,8 +16,7 @@ export const LEVELS = {
     footSpanY: 0.35,       // 兩腳之間最大高低差（一腳彎、一腳伸直）
     footSide: 0.55,        // 腳與雙手中心的最大水平偏移
     allowCross: false,     // 不交叉手、不交叉腳
-    flagCost: 2.0,
-    allowDoubleSmear: false, // 不做雙腳懸空（只靠手臂）
+    flagCost: 3.0,         // 單腳懸空貼牆的成本（多數人覺得吃力，盡量少用）
     maxTilt: 15,           // 軀幹最大傾斜角（度）
   },
   intermediate: {
@@ -33,8 +32,7 @@ export const LEVELS = {
     footSpanY: 0.40,
     footSide: 0.65,
     allowCross: true,      // 允許交叉，但成本高
-    flagCost: 1.0,
-    allowDoubleSmear: true,
+    flagCost: 1.8,
     maxTilt: 22,
   },
 };
@@ -62,7 +60,6 @@ export function bodyDims(H, level = 'beginner') {
     footSide: L.footSide * H,
     allowCross: L.allowCross,
     flagCost: L.flagCost,
-    allowDoubleSmear: L.allowDoubleSmear,
     footSpanY: L.footSpanY * H,
   };
 }

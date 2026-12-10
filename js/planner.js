@@ -1,7 +1,8 @@
 // 分步路線搜尋（加權 A*）。
 // 狀態 = 四肢各在哪顆岩點 [LH, RH, LF, RF]；
 // 腳可以是 SMEAR（-1，懸空貼牆／抹牆）。
-// 起攀規則：雙手抓起攀點、雙腳離地（踩岩點或懸空貼牆），之後也不能再踩地面。
+// 起攀規則：雙手抓起攀點、雙腳離地，至少一腳踩在岩點上（最多一腳懸空貼牆），
+// 之後也不能再踩地面。懸空貼牆對多數人很吃力，所以成本高、且不允許雙腳同時懸空。
 // 每一步只移動一隻肢體（三點不動），終點是雙手 Match 在完攀點。
 import { bodyDims, LIMBS, LIMB_NAMES } from './body.js';
 
@@ -63,23 +64,30 @@ export function planRoute(holds, H, level = 'beginner') {
   }
   if (d(lh0, rh0) > D.handSpan) return fail('兩顆起攀點距離超過雙手可及範圍，請改起攀點或把身高調大。');
 
+  const startSet = new Set([lh0, rh0]);
+
   // ---- 姿勢是否成立 ----
-  // isStart：起攀姿勢允許雙腳都懸空貼牆（初學之後的步驟則不允許）
-  function valid(lh, rh, lf, rf, isStart = false) {
+  // 雙手還在起攀點時：起攀點常常只在胸口高度，人是「站」在腳點上、手肘彎著抓起攀點，
+  // 所以腳可以踩得比較高、比較偏旁邊
+  function valid(lh, rh, lf, rf) {
     if (d(lh, rh) > D.handSpan) return false;
+    if (lf === SMEAR && rf === SMEAR) return false; // 不做雙腳懸空（只靠手臂）
+    const atStart = startSet.has(lh) && startSet.has(rh);
+    const minHigh = atStart ? Math.min(D.footMinBelowHigh, 0.42 * H) : D.footMinBelowHigh;
+    const side = atStart ? Math.max(D.footSide, 0.75 * H) : D.footSide;
+    const span = atStart ? Math.max(D.footSpan, 0.8 * H) : D.footSpan;
     const hiY = Math.min(Y[lh], Y[rh]), loY = Math.max(Y[lh], Y[rh]);
     const hx = (X[lh] + X[rh]) / 2;
     for (const f of [lf, rf]) {
       if (f === SMEAR) continue;
       if (f === lh || f === rh) return false;
-      if (Y[f] < hiY + D.footMinBelowHigh) return false; // 腳不高過髖部
+      if (Y[f] < hiY + minHigh) return false; // 腳不高過髖部
       if (Y[f] < loY + D.footMinBelowLow) return false;
       if (Y[f] - hiY > D.maxStretch) return false;
-      if (Math.abs(X[f] - hx) > D.footSide) return false;
+      if (Math.abs(X[f] - hx) > side) return false;
     }
-    if (lf >= 0 && rf >= 0 && d(lf, rf) > D.footSpan) return false;
+    if (lf >= 0 && rf >= 0 && d(lf, rf) > span) return false;
     if (lf >= 0 && rf >= 0 && Math.abs(Y[lf] - Y[rf]) > D.footSpanY) return false;
-    if (lf === SMEAR && rf === SMEAR && !D.allowDoubleSmear && !isStart) return false;
     if (!D.allowCross) {
       if (lh !== rh && X[lh] > X[rh] + 0.03 * H) return false;
       if (lf >= 0 && rf >= 0 && lf !== rf && X[lf] > X[rf] + 0.03 * H) return false;
@@ -94,7 +102,7 @@ export function planRoute(holds, H, level = 'beginner') {
     if (lf >= 0 && rf >= 0 && lf !== rf && X[lf] > X[rf] + 0.03 * H) c += 2.0;
     if (lf >= 0 && lf === rf) c += 0.6; // 雙腳擠同一點
     const smear = (lf === SMEAR) + (rf === SMEAR);
-    c += smear === 1 ? D.flagCost : smear === 2 ? 4 : 0;
+    if (smear) c += D.flagCost;
     const fxs = [lf, rf].filter((f) => f >= 0).map((f) => X[f]);
     if (fxs.length) {
       const fx = fxs.reduce((a, b) => a + b, 0) / fxs.length;
@@ -118,7 +126,7 @@ export function planRoute(holds, H, level = 'beginner') {
 
   const hFn = (lh, rh) => ((d(lh, top) + d(rh, top)) / D.handMove) * 2;
 
-  // ---- 起攀腳點：雙腳離地，踩岩點或懸空貼牆，找最自然的一組 ----
+  // ---- 起攀腳點：雙腳離地，至少一腳踩岩點（另一腳可懸空貼牆），找最自然的一組 ----
   function startFeet(lh, rh) {
     const cands = [SMEAR];
     for (let i = 0; i < n; i++) if (i !== lh && i !== rh && i !== top) cands.push(i);
@@ -127,7 +135,7 @@ export function planRoute(holds, H, level = 'beginner') {
     let best = null, bs = Infinity;
     for (const lf of cands) {
       for (const rf of cands) {
-        if (!valid(lh, rh, lf, rf, true)) continue;
+        if (!valid(lh, rh, lf, rf)) continue;
         let s = stateCost(lh, rh, lf, rf);
         if (lf >= 0) s += Math.abs(Y[lf] - ideal) / H;
         if (rf >= 0) s += Math.abs(Y[rf] - ideal) / H;
@@ -138,7 +146,15 @@ export function planRoute(holds, H, level = 'beginner') {
     return best;
   }
 
-  const feet0 = startFeet(lh0, rh0); // 一定有解：雙腳懸空貼牆
+  const feet0 = startFeet(lh0, rh0);
+  if (!feet0) {
+    const p = holds[lh0];
+    return {
+      status: 'failed', steps: [],
+      stuck: { x: p.x, y: p.y + 0.75 * H, r: 0.4 * H },
+      message: '起攀時至少要有一隻腳踩在岩點上，但起攀點下方找不到合適的腳點。請在紅色虛線圈內 ➕ 補一顆腳點，或換一顆起攀點。',
+    };
+  }
   const s0 = [lh0, rh0, ...feet0];
   const M = n + 2;
   const key = (s) => ((s[0] * M + s[1]) * M + (s[2] + 1)) * M + (s[3] + 1);
@@ -238,7 +254,7 @@ function buildSteps(path, holds, top, H) {
     };
     if (p.mover == null) {
       const hands = s[0] === s[1] ? `雙手 Match #${num(s[0])}` : `左手 #${num(s[0])}、右手 #${num(s[1])}`;
-      const feet = s[2] < 0 && s[3] < 0 ? '雙腳離地懸空貼牆' : `${footText(2)}、${footText(3)}`;
+      const feet = `${footText(2)}、${footText(3)}`;
       note = `起攀：${hands}；${feet}`;
     } else {
       const k = p.mover;
@@ -254,7 +270,7 @@ function buildSteps(path, holds, top, H) {
         else if (to === s[1 - k]) note = `${name} Match #${num(to)}`;
         else note = Y(to) < Y(from) - 0.05 * H ? `${name}上抓 #${num(to)}` : `${name}換到 #${num(to)}`;
       } else if (to === SMEAR) {
-        note = `${name}離開岩點，${s[other(k)] === SMEAR ? '懸空貼牆' : '踩牆面（懸空 flag）'}`;
+        note = `${name}離開岩點，懸空貼牆（flag）`;
       } else if (from === SMEAR) {
         note = `${name}踩上 #${num(to)}`;
       } else {

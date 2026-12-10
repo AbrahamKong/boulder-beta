@@ -82,7 +82,12 @@ export function solvePose(step, H, level, groundY = Infinity) {
     }
     dP.y += D.H * 0.004;                          // 重力：身體下沉
     // 重心：落在雙腳與雙手之間（不被單一腳點拉歪）
-    if (feetX != null) dP.x += ((feetX + (HL.x + HR.x) / 2) / 2 - P.x) * 0.05;
+    // 腳點偏到一側很遠時，身體站到腳的上方、手往旁邊伸（不是整個人斜倒）
+    if (feetX != null) {
+      const hcx = (HL.x + HR.x) / 2;
+      const w = 0.5 + Math.min(0.35, Math.max(0, Math.abs(feetX - hcx) / H - 0.3));
+      dP.x += (hcx + (feetX - hcx) * w - P.x) * 0.05;
+    }
     S = add(S, dS); P = add(P, dP);
     // 軀幹是剛體：維持長度
     const mid = mul(add(S, P), 0.5);
