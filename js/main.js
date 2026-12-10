@@ -60,7 +60,7 @@ function guideText() {
 }
 
 // ---------- 面板 ----------
-const chipText = { hold: '', match: ' Match', smear: ' 抹牆', flag: ' 懸空' };
+const chipText = { hold: '', match: ' Match', smear: ' 抹牆', flag: ' 懸空', ground: ' 地面' };
 
 function updatePanel() {
   const has = !!state.image;
@@ -73,6 +73,7 @@ function updatePanel() {
   $('bodyRange').value = state.body.pct;
   $('bodyOut').textContent = state.body.pct;
   $('figureChk').checked = state.showFigure;
+  document.querySelectorAll('#levelSeg button').forEach((b) => b.classList.toggle('active', b.dataset.level === state.level));
 
   const holds = has ? getHolds() : [];
   const info = state.detectInfo;
@@ -229,6 +230,16 @@ $('bodyRange').addEventListener('input', (e) => {
 });
 $('bodyRange').addEventListener('change', () => { bodyDirty = false; });
 
+$('levelSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-level]');
+  if (!b || b.dataset.level === state.level) return;
+  checkpoint();
+  state.level = b.dataset.level;
+  holdsChanged();
+  toast(state.level === 'beginner' ? '初學：不跳、不交叉、腳不抬過髖部' : '中階：伸得更遠，可高抬腿與交叉');
+  refresh();
+});
+
 // ---------- 點擊互動 ----------
 function holdAt(screenPt) {
   let best = null, bd = Infinity;
@@ -326,9 +337,9 @@ $('computeBtn').addEventListener('click', () => {
   btn.disabled = true;
   btn.textContent = '計算中…';
   setTimeout(() => {
-    const conn = checkConnectivity(holds, H, state.image.height);
-    const res = conn.ok ? planRoute(holds, H) : { status: 'failed', steps: [], message: conn.message, gap: conn.gap };
-    state.plan = { ...res, id, H, stale: false };
+    const conn = checkConnectivity(holds, H, state.image.height, state.level);
+    const res = conn.ok ? planRoute(holds, H, state.level, state.image.height) : { status: 'failed', steps: [], message: conn.message, gap: conn.gap };
+    state.plan = { ...res, id, H, level: state.level, stale: false };
     state.currentStep = 0;
     if (res.status === 'ok') {
       state.mode = 'view';

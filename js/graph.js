@@ -2,8 +2,8 @@
 // 檢查起攀能否連到完攀；連不到時找出最近的斷點，給使用者提示。
 import { bodyDims } from './body.js';
 
-export function checkConnectivity(holds, H, imageHeight) {
-  const D = bodyDims(H);
+export function checkConnectivity(holds, H, imageHeight, level) {
+  const D = bodyDims(H, level);
   const n = holds.length;
   const top = holds.findIndex((h) => h.role === 'top');
   const starts = holds.map((h, i) => (h.role === 'start' ? i : -1)).filter((i) => i >= 0);
@@ -33,10 +33,10 @@ export function checkConnectivity(holds, H, imageHeight) {
       if (!best || dd < best.dist) best = { a: holds[i], b: holds[j], dist: dd };
     }
   }
-  const needPct = Math.ceil(((best.dist / 0.95) / imageHeight) * 100);
+  const needPct = Math.ceil(((best.dist / (D.handSpan / H)) / imageHeight) * 100);
   return {
     ok: false,
     gap: { a: best.a, b: best.b },
-    message: `#${best.a.num} 到 #${best.b.num} 距離超出可及範圍（身高約需 ${needPct}%）。可以在中間 ➕ 補點，或把身高調大。`,
+    message: `#${best.a.num} 到 #${best.b.num} 距離超出可及範圍（身高約需 ${needPct}%）。可以在中間 ➕ 補點，或把身高調大${level === 'beginner' ? '／切到 🔥 中階' : ''}。`,
   };
 }

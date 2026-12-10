@@ -11,6 +11,7 @@ export const state = {
   suppressed: [],     // 被手動刪掉的自動點位置 [{x,y}]
   roleOverrides: [],  // 手動指定角色 [{x,y,role}]
   body: { pct: 40 },  // 身高佔畫面高度的百分比
+  level: 'beginner',  // 'beginner' | 'intermediate'
   plan: null,         // { status, steps, message, gap, stuck, stale }
   currentStep: 0,
   showFigure: true,
@@ -67,10 +68,11 @@ export function getHolds() {
       const top = all.find((h) => h.role === 'top');
       const c = all.filter(free);
       if (c.length) {
-        // 起攀手點：不是最低點（那通常是腳點），而是底部往上約半個身高的位置
-        const yMax = Math.max(...all.map((h) => h.y));
+        // 起攀手點：站在地上（照片底部）伸手約頭頂高度的位置，
+        // 不是最低點（那通常是腳點）
+        const groundY = state.image.height;
         const topY = top ? top.y : Math.min(...all.map((h) => h.y));
-        const target = Math.max(yMax - 0.45 * H, topY + (yMax - topY) * 0.5);
+        const target = Math.max(groundY - 0.9 * H, topY + (groundY - topY) * 0.4);
         c.sort((a, b) => Math.abs(a.y - target) - Math.abs(b.y - target));
         c[0].role = 'start'; c[0].roleAuto = true;
       }
@@ -132,8 +134,8 @@ const undoStack = [];
 const UNDO_MAX = 50;
 
 function snapshot() {
-  const { autoHolds, manualAdds, suppressed, roleOverrides, detect, detectInfo, body } = state;
-  return JSON.stringify({ autoHolds, manualAdds, suppressed, roleOverrides, detect, detectInfo, body });
+  const { autoHolds, manualAdds, suppressed, roleOverrides, detect, detectInfo, body, level } = state;
+  return JSON.stringify({ autoHolds, manualAdds, suppressed, roleOverrides, detect, detectInfo, body, level });
 }
 
 /** 在修改前呼叫，保存目前狀態。 */
