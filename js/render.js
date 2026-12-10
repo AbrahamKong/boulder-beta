@@ -68,8 +68,8 @@ function drawProblems(ctx, plan, view) {
   ctx.restore();
 }
 
-function drawFigure(ctx, step, H, level, view, alpha) {
-  const pose = solvePose(step, H, level);
+function drawFigure(ctx, step, H, level, groundY, view, alpha) {
+  const pose = solvePose(step, H, level, groundY);
   const S = (p) => view.toScreen(p);
   const lw = Math.min(7, Math.max(2.5, H * view.s * 0.018));
 
@@ -138,8 +138,7 @@ function drawFigure(ctx, step, H, level, view, alpha) {
     let text = K;
     if (limb.moving) text += '➜';
     if (limb.state === 'flag') text += ' 懸空';
-    if (limb.state === 'smear') text += ' 抹牆';
-    if (limb.state === 'ground') text += ' 地面';
+    if (limb.state === 'smear') text += ' 貼牆';
     return { key: K, x: p.x, y: p.y, text, color: LIMB_COLORS[K], pref: PREF[K] };
   });
   const labels = layoutLabels(items, (t) => ctx.measureText(t).width);
@@ -247,7 +246,7 @@ export function draw(ctx, st, view, ui) {
 
   drawHolds(ctx, ui.holds, view, figure && st.mode === 'view');
   if (plan && !plan.stale) drawProblems(ctx, plan, view);
-  if (figure) drawFigure(ctx, step, plan.H || ui.H, plan.level, view, plan.stale ? 0.4 : 1);
+  if (figure) drawFigure(ctx, step, plan.H || ui.H, plan.level, plan.G ?? ui.G, view, plan.stale ? 0.4 : 1);
   drawGround(ctx, st.image, ui.G, view, ui.showScale || ui.showGround);
   if (ui.showScale) drawScale(ctx, st.image, ui.H, ui.G, view);
   if (ui.loupe) drawLoupe(ctx, st.image, ui.holds, view, ui.loupe, dpr);

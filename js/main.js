@@ -61,7 +61,7 @@ function guideText() {
 }
 
 // ---------- 面板 ----------
-const chipText = { hold: '', match: ' Match', smear: ' 抹牆', flag: ' 懸空', ground: ' 地面' };
+const chipText = { hold: '', match: ' Match', smear: ' 貼牆', flag: ' 懸空' };
 
 function updatePanel() {
   const has = !!state.image;
@@ -406,8 +406,8 @@ $('computeBtn').addEventListener('click', () => {
   btn.textContent = '計算中…';
   setTimeout(() => {
     const conn = checkConnectivity(holds, H, state.image.height, state.level);
-    const res = conn.ok ? planRoute(holds, H, state.level, getGroundY()) : { status: 'failed', steps: [], message: conn.message, gap: conn.gap };
-    state.plan = { ...res, id, H, level: state.level, stale: false };
+    const res = conn.ok ? planRoute(holds, H, state.level) : { status: 'failed', steps: [], message: conn.message, gap: conn.gap };
+    state.plan = { ...res, id, H, G: getGroundY(), level: state.level, stale: false };
     state.currentStep = 0;
     if (res.status === 'ok') {
       state.mode = 'view';

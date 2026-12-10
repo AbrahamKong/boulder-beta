@@ -63,9 +63,6 @@ export function bodyDims(H, level = 'beginner') {
     allowCross: L.allowCross,
     flagCost: L.flagCost,
     allowDoubleSmear: L.allowDoubleSmear,
-    standReach: 1.20 * H,      // 站在地上時，手最高能搆到的高度
-    groundStep: L.footSpanY * H, // 從地面最高能踩上多高的點
-    groundMinHand: 0.75 * H,   // 站地面時，兩手都要至少在地面上方這麼高（否則手肘折太緊）
     footSpanY: L.footSpanY * H,
   };
 }

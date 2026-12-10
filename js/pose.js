@@ -36,12 +36,12 @@ function ik(root, target, L1, L2, pick) {
   return { root, joint: pick(j1, j2, root, end), end, target, over };
 }
 
-export function solvePose(step, H, level) {
+/** @param groundY 地面高度：懸空的腳不會低於地面（起攀時雙腳必須離地） */
+export function solvePose(step, H, level, groundY = Infinity) {
   const D = bodyDims(H, level);
   const HL = step.limbs.LH.pos, HR = step.limbs.RH.pos;
   const FL = step.limbs.LF.pos, FR = step.limbs.RF.pos;
   const feet = [FL, FR].filter(Boolean);
-  const groundL = step.limbs.LF.state === 'ground', groundR = step.limbs.RF.state === 'ground';
   const feetX = feet.length ? feet.reduce((s, f) => s + f.x, 0) / feet.length : null;
 
   let S = { x: (HL.x + HR.x) / 2, y: Math.max(HL.y, HR.y) + D.armLen * 0.6 };
@@ -61,18 +61,7 @@ export function solvePose(step, H, level) {
     Lh = add(P, mul(left, D.hipW / 2)); Rh = add(P, mul(left, -D.hipW / 2));
   };
 
-  // 雙腳都站在地面、手點夠高：就是站姿，直接站直，身體稍微朝手的方向傾。
-  // 手點太低（腰部以下）時是蹲著起攀，交給下面的鬆弛疊代。
-  const handsHigh = groundL && groundR && Math.max(FL.y, FR.y) - Math.max(HL.y, HR.y) >= D.groundMinHand;
-  const standing = handsHigh;
-  if (standing) {
-    const fy = Math.max(FL.y, FR.y);
-    P = { x: feetX, y: fy - D.legLen * 0.95 };
-    const hx = (HL.x + HR.x) / 2;
-    S = add(P, mul(upright({ x: hx - P.x, y: -D.torso * 3 }, D.maxTilt), D.torso));
-  }
-
-  for (let it = 0; it < (standing ? 0 : 40); it++) {
+  for (let it = 0; it < 40; it++) {
     frame();
     let dS = { x: 0, y: 0 }, dP = { x: 0, y: 0 };
     // 手臂：太遠就把肩膀拉近；太近（手肘折太尖）就把肩膀推開
@@ -81,10 +70,10 @@ export function solvePose(step, H, level) {
       if (l > lim) dS = add(dS, mul(v, ((l - lim) / l) * 0.5));
       else if (l < minL) dS = sub(dS, mul(v, ((minL - l) / Math.max(l, 1)) * 0.3));
     }
-    // 腿：同理，最短 0.55 腿長（膝蓋角度約 ≥ 65°）；站在地面時腿幾乎伸直
-    for (const [hp, ft, onGround] of [[Lh, FL, groundL], [Rh, FR, groundR]]) {
+    // 腿：同理，最短 0.55 腿長（膝蓋角度約 ≥ 65°）
+    for (const [hp, ft] of [[Lh, FL], [Rh, FR]]) {
       if (!ft) continue;
-      const v = sub(ft, hp), l = len(v), lim = D.legLen * 0.98, minL = D.legLen * (onGround && standing ? 0.9 : 0.55);
+      const v = sub(ft, hp), l = len(v), lim = D.legLen * 0.98, minL = D.legLen * 0.55;
       if (l > lim) dP = add(dP, mul(v, ((l - lim) / l) * 0.5));
       else if (l < minL) dP = sub(dP, mul(v, ((minL - l) / Math.max(l, 1)) * 0.3));
       // 髖部要在踩點上方
@@ -103,12 +92,11 @@ export function solvePose(step, H, level) {
   }
   frame();
 
-  // 沒有踩點的腳：抹牆時垂在髖部下方；單腳懸空時往另一側伸出平衡
+  // 沒有踩點的腳：懸空貼牆，自然垂在自己那側的髖部下方、膝蓋微彎
   const freeFoot = (key, hip) => {
-    const other = key === 'LF' ? FR : FL;
-    if (!other) return add(hip, { x: (key === 'LF' ? -1 : 1) * 0.06 * H, y: D.legLen * 0.9 });
-    const side = Math.sign(P.x - other.x) || (key === 'LF' ? -1 : 1);
-    return add(P, { x: side * D.legLen * 0.75, y: D.legLen * 0.55 });
+    const f = add(hip, { x: (key === 'LF' ? -1 : 1) * 0.06 * H, y: D.legLen * 0.85 });
+    f.y = Math.min(f.y, groundY - 0.06 * H); // 太低就彎膝收腿，不碰地面
+    return f;
   };
 
   // 手肘：自然下垂（取較低的解）。不合格的解：越過身體中線（手沒伸到另一側時），
@@ -122,8 +110,9 @@ export function solvePose(step, H, level) {
     const good = [j1, j2].filter((j) => !elbowBad(side, root, end, j));
     if (!good.length) {
       // 都不合格：取偏外側的解，但手肘不高過肩膀與手
+      // 手肘高度至少在肩與手的中間以下（避免門框形的高舉手肘）
       const j = side * (j1.x - S.x) >= side * (j2.x - S.x) ? j1 : j2;
-      return { x: j.x, y: Math.max(j.y, Math.min(root.y, end.y)) };
+      return { x: j.x, y: Math.max(j.y, (root.y + end.y) / 2 + 0.03 * H) };
     }
     return good.length === 2 ? (j1.y >= j2.y ? j1 : j2) : good[0];
   };

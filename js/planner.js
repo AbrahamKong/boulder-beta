@@ -1,6 +1,7 @@
 // 分步路線搜尋（加權 A*）。
 // 狀態 = 四肢各在哪顆岩點 [LH, RH, LF, RF]；
-// 腳可以是 SMEAR（-1，抹牆／懸空）或 GROUND（-2，站在地面，只在離地前可用）。
+// 腳可以是 SMEAR（-1，懸空貼牆／抹牆）。
+// 起攀規則：雙手抓起攀點、雙腳離地（踩岩點或懸空貼牆），之後也不能再踩地面。
 // 每一步只移動一隻肢體（三點不動），終點是雙手 Match 在完攀點。
 import { bodyDims, LIMBS, LIMB_NAMES } from './body.js';
 
@@ -35,19 +36,16 @@ class Heap {
 }
 
 export const SMEAR = -1;
-export const GROUND = -2;
 
 /**
  * @param holds   getHolds() 結果
  * @param H       身高（圖片像素）
  * @param level   'beginner' | 'intermediate'
- * @param groundY 地面高度（圖片座標），通常是照片底部
  */
-export function planRoute(holds, H, level = 'beginner', groundY = Infinity) {
+export function planRoute(holds, H, level = 'beginner') {
   const D = bodyDims(H, level);
   const n = holds.length;
   const X = holds.map((h) => h.x), Y = holds.map((h) => h.y);
-  const G = groundY;
   const d = (i, j) => Math.hypot(X[i] - X[j], Y[i] - Y[j]);
   const top = holds.findIndex((h) => h.role === 'top');
   const starts = holds.map((h, i) => (h.role === 'start' ? i : -1)).filter((i) => i >= 0);
@@ -66,16 +64,13 @@ export function planRoute(holds, H, level = 'beginner', groundY = Infinity) {
   if (d(lh0, rh0) > D.handSpan) return fail('兩顆起攀點距離超過雙手可及範圍，請改起攀點或把身高調大。');
 
   // ---- 姿勢是否成立 ----
-  function valid(lh, rh, lf, rf) {
+  // isStart：起攀姿勢允許雙腳都懸空貼牆（初學之後的步驟則不允許）
+  function valid(lh, rh, lf, rf, isStart = false) {
     if (d(lh, rh) > D.handSpan) return false;
     const hiY = Math.min(Y[lh], Y[rh]), loY = Math.max(Y[lh], Y[rh]);
     const hx = (X[lh] + X[rh]) / 2;
     for (const f of [lf, rf]) {
       if (f === SMEAR) continue;
-      if (f === GROUND) {
-        if (G - hiY > D.standReach) return false; // 站在地上搆不到（手點太低時改成蹲著起攀）
-        continue;
-      }
       if (f === lh || f === rh) return false;
       if (Y[f] < hiY + D.footMinBelowHigh) return false; // 腳不高過髖部
       if (Y[f] < loY + D.footMinBelowLow) return false;
@@ -83,11 +78,8 @@ export function planRoute(holds, H, level = 'beginner', groundY = Infinity) {
       if (Math.abs(X[f] - hx) > D.footSide) return false;
     }
     if (lf >= 0 && rf >= 0 && d(lf, rf) > D.footSpan) return false;
-    if (lf !== SMEAR && rf !== SMEAR) {
-      const yl = lf === GROUND ? G : Y[lf], yr = rf === GROUND ? G : Y[rf];
-      if (Math.abs(yl - yr) > D.footSpanY) return false;
-    }
-    if (lf === SMEAR && rf === SMEAR && !D.allowDoubleSmear) return false;
+    if (lf >= 0 && rf >= 0 && Math.abs(Y[lf] - Y[rf]) > D.footSpanY) return false;
+    if (lf === SMEAR && rf === SMEAR && !D.allowDoubleSmear && !isStart) return false;
     if (!D.allowCross) {
       if (lh !== rh && X[lh] > X[rh] + 0.03 * H) return false;
       if (lf >= 0 && rf >= 0 && lf !== rf && X[lf] > X[rf] + 0.03 * H) return false;
@@ -103,9 +95,6 @@ export function planRoute(holds, H, level = 'beginner', groundY = Infinity) {
     if (lf >= 0 && lf === rf) c += 0.6; // 雙腳擠同一點
     const smear = (lf === SMEAR) + (rf === SMEAR);
     c += smear === 1 ? D.flagCost : smear === 2 ? 4 : 0;
-    const onGround = (lf === GROUND) + (rf === GROUND);
-    c += onGround * 0.3; // 鼓勵離地上牆
-    if (onGround && G - Math.max(Y[lh], Y[rh]) < D.groundMinHand) c += 0.5; // 蹲著起攀
     const fxs = [lf, rf].filter((f) => f >= 0).map((f) => X[f]);
     if (fxs.length) {
       const fx = fxs.reduce((a, b) => a + b, 0) / fxs.length;
@@ -129,20 +118,19 @@ export function planRoute(holds, H, level = 'beginner', groundY = Infinity) {
 
   const hFn = (lh, rh) => ((d(lh, top) + d(rh, top)) / D.handMove) * 2;
 
-  // ---- 起攀腳點：找最自然的一組（可以站地面） ----
+  // ---- 起攀腳點：雙腳離地，踩岩點或懸空貼牆，找最自然的一組 ----
   function startFeet(lh, rh) {
-    const cands = Number.isFinite(G) ? [GROUND, SMEAR] : [SMEAR];
+    const cands = [SMEAR];
     for (let i = 0; i < n; i++) if (i !== lh && i !== rh && i !== top) cands.push(i);
     const hiY = Math.min(Y[lh], Y[rh]);
     const ideal = hiY + 0.8 * H;
-    const fy = (f) => (f === GROUND ? G : Y[f]);
     let best = null, bs = Infinity;
     for (const lf of cands) {
       for (const rf of cands) {
-        if (!valid(lh, rh, lf, rf)) continue;
+        if (!valid(lh, rh, lf, rf, true)) continue;
         let s = stateCost(lh, rh, lf, rf);
-        if (lf !== SMEAR) s += Math.abs(fy(lf) - ideal) / H;
-        if (rf !== SMEAR) s += Math.abs(fy(rf) - ideal) / H;
+        if (lf >= 0) s += Math.abs(Y[lf] - ideal) / H;
+        if (rf >= 0) s += Math.abs(Y[rf] - ideal) / H;
         if (lf >= 0 && lf === rf) s += 0.3;
         if (s < bs) { bs = s; best = [lf, rf]; }
       }
@@ -150,14 +138,10 @@ export function planRoute(holds, H, level = 'beginner', groundY = Infinity) {
     return best;
   }
 
-  const feet0 = startFeet(lh0, rh0);
-  if (!feet0) {
-    return fail(`起攀點太高：以目前的身高設定，站在地上搆不到，附近也沒有可以踩的腳點。`
-      + `如果照片裡的人看起來搆得到，代表身高或地面位置設錯了，請對照參考人形調整；或 ➕ 補腳點、改起攀點。`);
-  }
+  const feet0 = startFeet(lh0, rh0); // 一定有解：雙腳懸空貼牆
   const s0 = [lh0, rh0, ...feet0];
   const M = n + 2;
-  const key = (s) => ((s[0] * M + s[1]) * M + (s[2] + 2)) * M + (s[3] + 2);
+  const key = (s) => ((s[0] * M + s[1]) * M + (s[2] + 1)) * M + (s[3] + 1);
 
   function search(W, cap) {
     const open = new Heap();
@@ -181,7 +165,7 @@ export function planRoute(holds, H, level = 'beginner', groundY = Infinity) {
 
       for (let k = 0; k < 4; k++) {
         const from = s[k];
-        // 手只能抓岩點；腳可以抓岩點或抹牆，但離地後不能回到地面
+        // 手只能抓岩點；腳可以踩岩點或懸空貼牆
         for (let j = k < 2 ? 0 : SMEAR; j < n; j++) {
           if (j === from) continue;
           if (k < 2) {
@@ -191,7 +175,6 @@ export function planRoute(holds, H, level = 'beginner', groundY = Infinity) {
           } else if (j >= 0) {
             if (j === s[0] || j === s[1] || j === top) continue;
             if (from >= 0 && (d(from, j) > D.footMove || Y[from] - Y[j] > D.footUp || Y[j] - Y[from] > 0.3 * H)) continue;
-            if (from === GROUND && G - Y[j] > D.groundStep) continue;
           }
           const ns = s.slice(); ns[k] = j;
           if (!valid(ns[0], ns[1], ns[2], ns[3])) continue;
@@ -216,7 +199,7 @@ export function planRoute(holds, H, level = 'beginner', groundY = Infinity) {
 
   const path = [];
   for (let k = res.k; k != null; k = res.info.get(k).prev) path.unshift(res.info.get(k));
-  const steps = buildSteps(path, holds, top, H, G);
+  const steps = buildSteps(path, holds, top, H);
 
   if (res.found) {
     return { status: 'ok', steps, message: `共 ${steps.length - 1} 步完攀 🎉` };
@@ -231,41 +214,39 @@ export function planRoute(holds, H, level = 'beginner', groundY = Infinity) {
   };
 }
 
-function buildSteps(path, holds, top, H, G) {
+function buildSteps(path, holds, top, H) {
   const num = (i) => holds[i].num;
   const Y = (i) => holds[i].y;
   const other = (k) => (k === 2 ? 3 : 2);
   return path.map((p, idx) => {
     const s = p.s;
-    const hx = (holds[s[0]].x + holds[s[1]].x) / 2;
     const limbs = {};
     LIMBS.forEach((K, k) => {
       const hi = s[k];
-      let st, pos = null;
+      let st;
       if (k < 2) st = s[0] === s[1] ? 'match' : 'hold';
-      else if (hi === GROUND) { st = 'ground'; pos = { x: hx + (k === 2 ? -0.1 : 0.1) * H, y: G }; }
       else if (hi === SMEAR) st = s[other(k)] === SMEAR ? 'smear' : 'flag';
       else st = 'hold';
-      if (hi >= 0) pos = { x: holds[hi].x, y: holds[hi].y };
+      const pos = hi >= 0 ? { x: holds[hi].x, y: holds[hi].y } : null;
       limbs[K] = { holdId: hi >= 0 ? holds[hi].id : null, num: hi >= 0 ? num(hi) : null, pos, state: st, moving: false };
     });
 
     let mover = null, prev = null, note;
     const footText = (k) => {
       const nm = LIMB_NAMES[LIMBS[k]];
-      return s[k] >= 0 ? `${nm} #${num(s[k])}` : s[k] === GROUND ? `${nm}站地面` : `${nm}抹牆`;
+      return s[k] >= 0 ? `${nm} #${num(s[k])}` : `${nm}懸空貼牆`;
     };
     if (p.mover == null) {
       const hands = s[0] === s[1] ? `雙手 Match #${num(s[0])}` : `左手 #${num(s[0])}、右手 #${num(s[1])}`;
-      note = `起攀：${hands}；${footText(2)}、${footText(3)}`;
+      const feet = s[2] < 0 && s[3] < 0 ? '雙腳離地懸空貼牆' : `${footText(2)}、${footText(3)}`;
+      note = `起攀：${hands}；${feet}`;
     } else {
       const k = p.mover;
       mover = LIMBS[k];
       limbs[mover].moving = true;
       const prevS = path[idx - 1].s;
       const from = prevS[k], to = s[k];
-      prev = from >= 0 ? { x: holds[from].x, y: holds[from].y }
-        : from === GROUND ? { x: (holds[prevS[0]].x + holds[prevS[1]].x) / 2 + (k === 2 ? -0.1 : 0.1) * H, y: G } : null;
+      prev = from >= 0 ? { x: holds[from].x, y: holds[from].y } : null;
       const name = LIMB_NAMES[mover];
       if (k < 2) {
         if (to === top && s[0] === s[1]) note = `${name} Match 完攀點 #${num(to)}，完攀！🎉`;
@@ -273,9 +254,7 @@ function buildSteps(path, holds, top, H, G) {
         else if (to === s[1 - k]) note = `${name} Match #${num(to)}`;
         else note = Y(to) < Y(from) - 0.05 * H ? `${name}上抓 #${num(to)}` : `${name}換到 #${num(to)}`;
       } else if (to === SMEAR) {
-        note = `${name}${from === GROUND ? '離地，' : '離開岩點，'}${s[other(k)] === SMEAR ? '抹牆' : '踩牆面（懸空 flag）'}`;
-      } else if (from === GROUND) {
-        note = `${name}離地踩上 #${num(to)}`;
+        note = `${name}離開岩點，${s[other(k)] === SMEAR ? '懸空貼牆' : '踩牆面（懸空 flag）'}`;
       } else if (from === SMEAR) {
         note = `${name}踩上 #${num(to)}`;
       } else {
