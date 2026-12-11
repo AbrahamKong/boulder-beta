@@ -9,9 +9,9 @@ export const LEVELS = {
     handMove: 0.65,        // 一隻手單次移動的最大距離（靜態伸手，不跳）
     footMove: 0.45,        // 一隻腳單次移動的最大距離
     footUp: 0.40,          // 一隻腳單次最多往上抬多少
-    footMinBelowHigh: 0.65, // 腳至少要在最高的手下方這麼多（約髖部高度，不做高抬腿）
+    footMinBelowHigh: 0.55, // 腳至少要在最高的手下方這麼多（約腰到髖部高度，不做過頭的高抬腿）
     footMinBelowLow: 0.25,  // 腳至少要在較低的手下方這麼多
-    maxStretch: 1.05,      // 最高的手到最低的腳的最大垂直距離
+    maxStretch: 1.08,      // 最高的手到最低的腳的最大垂直距離
     footSpan: 0.70,        // 兩腳之間最大距離
     footSpanY: 0.35,       // 兩腳之間最大高低差（一腳彎、一腳伸直）
     footSide: 0.55,        // 腳與雙手中心的最大水平偏移
@@ -25,9 +25,9 @@ export const LEVELS = {
     handMove: 0.75,
     footMove: 0.55,
     footUp: 0.50,
-    footMinBelowHigh: 0.58,
+    footMinBelowHigh: 0.48,
     footMinBelowLow: 0.25,
-    maxStretch: 1.05,
+    maxStretch: 1.12,
     footSpan: 0.80,
     footSpanY: 0.40,
     footSide: 0.65,
